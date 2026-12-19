@@ -60,8 +60,22 @@ try {
                 Where-Object { $_.FullName -match '[\\/]audio-switcher-ng(?:-[a-f0-9]+)?[\\/]' } |
                 Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
             if (!$appIcon) { throw "Missing application icon for $arch." }
-            & $inno "/DAppVersion=$version" "/DAppBinary=$portable" "/DAppIcon=$($appIcon.FullName)" "/DAppArch=$arch" "/DAllowed=$($allow[$arch])" "/O$output" 'installer\setup.iss'
-            if ($LASTEXITCODE) { throw "Inno Setup failed for $arch." }
+            $stage = (New-Item -ItemType Directory -Path (Join-Path $toolDir ('setup-' + [Guid]::NewGuid().ToString('N')))).FullName
+            $setup = Join-Path $stage "Audio-Switcher-ng-setup-$arch.exe"
+            try {
+                for ($attempt = 0; $attempt -lt 3; $attempt++) {
+                    $compileLog = & $inno "/DAppVersion=$version" "/DAppBinary=$portable" "/DAppIcon=$($appIcon.FullName)" "/DAppArch=$arch" "/DAllowed=$($allow[$arch])" "/O$stage" 'installer\setup.iss' 2>&1
+                    $code = $LASTEXITCODE
+                    $compileLog | ForEach-Object { Write-Host $_ }
+                    if ($code -eq 0) { break }
+                    if (($compileLog -join ' ') -notmatch 'EndUpdateResource failed|output file appears to be in use') { break }
+                    Start-Sleep -Seconds 2
+                }
+                if ($code -ne 0) { throw "Inno Setup failed for $arch." }
+                Move-Item -LiteralPath $setup -Destination $output -Force
+            } finally {
+                Remove-Item -LiteralPath $setup,$stage -ErrorAction SilentlyContinue
+            }
         } finally {
             Remove-Item -LiteralPath $pack,([IO.Path]::ChangeExtension($pack, '.upx')) -ErrorAction SilentlyContinue
         }
