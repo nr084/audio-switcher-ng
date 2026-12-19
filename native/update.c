@@ -184,7 +184,40 @@ static BOOL verify_hash(const Buffer *buffer, const WCHAR *expected) {
     return TRUE;
 }
 
+static BOOL same_installation(HKEY root, DWORD view, const WCHAR *directory) {
+    const WCHAR uninstall[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\nr084.AudioSwitcherNg_is1";
+    WCHAR path[MAX_PATH];
+    DWORD size=sizeof(path);
+    LSTATUS result=RegGetValueW(root, uninstall, L"InstallLocation", RRF_RT_REG_SZ|view, NULL, path, &size);
+    if (result!=ERROR_SUCCESS) {
+        size=sizeof(path);
+        result=RegGetValueW(root, uninstall, L"Inno Setup: App Path", RRF_RT_REG_SZ|view, NULL, path, &size);
+    }
+    if (result!=ERROR_SUCCESS) return FALSE;
+    size_t length=wcslen(path);
+    while (length && path[length-1]==L'\\') path[--length]=0;
+    return CompareStringOrdinal(path,-1,directory,-1,TRUE)==CSTR_EQUAL;
+}
+
+static BOOL update_parameters(WCHAR *parameters, size_t capacity) {
+    WCHAR directory[MAX_PATH];
+    DWORD n=GetModuleFileNameW(NULL,directory,ARRAYSIZE(directory));
+    if (!n || n>=ARRAYSIZE(directory)) return FALSE;
+    WCHAR *name=wcsrchr(directory,L'\\');
+    if (!name) return FALSE;
+    *name=0;
+    const WCHAR *scope=NULL;
+    if (same_installation(HKEY_CURRENT_USER,0,directory)) scope=L"/CURRENTUSER";
+    else if (same_installation(HKEY_LOCAL_MACHINE,RRF_SUBKEY_WOW6464KEY,directory)
+          || same_installation(HKEY_LOCAL_MACHINE,RRF_SUBKEY_WOW6432KEY,directory)) scope=L"/ALLUSERS";
+    return scope && swprintf_s(parameters,capacity,L"%s %s /DIR=\"%s\"",SILENT_UPDATE_FLAGS,scope,directory)>=0;
+}
+
 static void install(const UpdateResult *offer, UpdateResult *out) {
+    WCHAR parameters[MAX_PATH+256];
+    if (!update_parameters(parameters,ARRAYSIZE(parameters))) {
+        out->error=ERROR_INSTALL_PACKAGE_REJECTED; return;
+    }
     Buffer buffer = {0};
     if (!download(offer->url, offer->size, &buffer)) { out->error = GetLastError(); return; }
     WCHAR path[MAX_PATH];
@@ -202,7 +235,7 @@ static void install(const UpdateResult *offer, UpdateResult *out) {
     if (written == offer->size) {
         SHELLEXECUTEINFOW setup = {sizeof(setup)};
         setup.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-        setup.lpFile = path; setup.lpParameters = L"/CLOSEAPPLICATIONS"; setup.nShow = SW_SHOWNORMAL;
+        setup.lpFile = path; setup.lpParameters = parameters; setup.nShow = SW_SHOWNORMAL;
         if (ShellExecuteExW(&setup)) {
             out->status = UPDATE_LAUNCHED; return;
         }

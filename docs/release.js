@@ -1,1 +1,1 @@
-window.audioSwitcherRelease = '1.1';
+window.audioSwitcherRelease = '1.2';

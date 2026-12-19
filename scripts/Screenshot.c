@@ -18,8 +18,31 @@ static void fixture(unsigned index, const WCHAR *id, const WCHAR *name, const WC
     ++sample.count;
 }
 
+static void render_menu(HDC dc,int width,int height) {
+    const WCHAR *names[]={L"Вывод",L"USB Audio Interface",L"Desktop Speakers",L"Gaming Headset",L"",
+        L"Запись",L"USB Microphone",L"Webcam Microphone",L"",L"Переключить",L"Открыть",L"Проверить обновления",L"Выход"};
+    Palette p=palette();
+    solid(dc,(RECT){0,0,width,height},p.background);
+    int top=12;
+    for (unsigned i=0;i<ARRAYSIZE(names);++i) {
+        MenuRow row={0};
+        wcscpy_s(row.title,ARRAYSIZE(row.title),names[i]);
+        row.separator=!row.title[0];
+        row.checked=i==1 || i==6;
+        int height_row=row.separator?10:29;
+        DRAWITEMSTRUCT item={0};
+        item.hDC=dc;
+        item.CtlType=ODT_MENU;
+        item.rcItem=box(12,top,width-24,height_row);
+        item.itemData=(ULONG_PTR)&row;
+        item.itemState=(i==0 || i==5)?ODS_DISABLED:(i==11?ODS_SELECTED:0);
+        draw_menu(&item);
+        top+=height_row;
+    }
+}
+
 static BOOL render(const WCHAR *path,int tab,BOOL dark,BOOL russian) {
-    const int width=660,height=570;
+    const int width=tab<0?340:660,height=tab<0?363:570;
     BITMAPINFOHEADER header={0};
     header.biSize=sizeof(header);
     header.biWidth=width;
@@ -38,7 +61,8 @@ static BOOL render(const WCHAR *path,int tab,BOOL dark,BOOL russian) {
         page=tab;
         colors_dark=dark!=0;
         prefs.russian=russian;
-        draw_client(dc,(RECT){0,0,width,height});
+        if (tab<0) render_menu(dc,width,height);
+        else draw_client(dc,(RECT){0,0,width,height});
         GdiFlush();
         BITMAPFILEHEADER file={0};
         file.bfType=0x4d42;
@@ -82,7 +106,10 @@ int wmain(void) {
     BOOL complete=render(L"playback.bmp",TAB_OUTPUT,TRUE,TRUE)
         && render(L"recording.bmp",TAB_INPUT,FALSE,FALSE)
         && render(L"shortcuts.bmp",TAB_KEYS,FALSE,FALSE)
-        && render(L"settings.bmp",TAB_SETTINGS,FALSE,TRUE);
+        && render(L"settings.bmp",TAB_SETTINGS,FALSE,TRUE)
+        && render(L"about.bmp",TAB_ABOUT,TRUE,TRUE)
+        && render(L"tray-dark.bmp",-1,TRUE,TRUE)
+        && render(L"tray-light.bmp",-1,FALSE,TRUE);
     clear_icons();
     DeleteObject(regular); DeleteObject(caption); DeleteObject(heading); DeleteObject(strong);
     return complete?0:1;

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('x86','x64','arm64')][string[]]$Architecture=@('x86','x64','arm64'),[switch]$Verify,[switch]$Screenshots)
+param([ValidateSet('x86','x64','arm64')][string[]]$Architecture=@('x86','x64','arm64'),[switch]$Verify,[switch]$Screenshots,[switch]$VerifyUpgrade)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $toolDir=Join-Path $root '.tools'
@@ -9,11 +9,15 @@ $upx=Get-ChildItem (Join-Path $toolDir 'upx') -Filter upx.exe -Recurse | Select-
 if (!$upx -or !(Test-Path $inno)) { throw 'UPX and Inno Setup must be in .tools.' }
 $version=[regex]::Match((Get-Content -Raw (Join-Path $root 'native\app.h')),'(?m)^#define APP_VERSION L"(\d+\.\d+)"').Groups[1].Value
 if (!$version) { throw 'The public version must use MAJOR.MINOR.' }
-$screens=@('playback','recording','shortcuts','settings')
+$screens=@('playback','recording','shortcuts','settings','about','tray-dark','tray-light')
 $docs=Join-Path $root 'docs'
 $shots=Join-Path $docs 'screenshots'
 $metadata=Join-Path $docs 'release.js'
-if ($Screenshots) {
+if ($VerifyUpgrade) {
+    if ($Screenshots -or $Verify) { throw 'Use -VerifyUpgrade by itself.' }
+    if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'The isolated upgrade test requires an x64 Windows host.' }
+    $Architecture=@('x64')
+} elseif ($Screenshots) {
     if ($Verify) { throw 'Use -Screenshots and -Verify separately.' }
     $Architecture=@(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {'arm64'} elseif ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64') {'x64'} else {'x86'})
 } elseif (!$Verify) {
@@ -32,7 +36,12 @@ try {
     $resource=(Get-Content -Raw (Join-Path $root 'native\resource.rc')).Replace('1,1,0,0',($version.Replace('.',',')+',0,0')).Replace('"1.1"',('"' + $version + '"'))
     [IO.File]::WriteAllText((Join-Path $stage 'app.manifest'),$manifest)
     [IO.File]::WriteAllText((Join-Path $stage 'app.rc'),$resource)
-    [IO.File]::WriteAllText((Join-Path $stage 'build_info.h'),('#define BUILD_YEAR_W L"' + [DateTime]::UtcNow.Year + '"'))
+    $buildTime=[DateTime]::UtcNow
+    $buildInfo=@(
+        '#define BUILD_YEAR_W L"' + $buildTime.Year + '"'
+        '#define BUILD_DATE_W L"' + $buildTime.ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture) + '"'
+    ) -join "`n"
+    [IO.File]::WriteAllText((Join-Path $stage 'build_info.h'),"$buildInfo`n")
     & (Join-Path $sdk 'bin\rc.exe') /nologo /foapp.res app.rc
     if ($LASTEXITCODE) { throw 'Resource build failed.' }
     foreach ($arch in $Architecture) {
@@ -53,6 +62,10 @@ try {
         if ($Verify) { $defines += '/DAUDIO_SWITCHER_VERIFY' }
         & $compiler /nologo /std:c17 /utf-8 /O1 /GL /MT /W4 /D_WIN32_WINNT=0x0A00 @defines "/FI$stage\build_info.h" @sources /link /LTCG $subsystem /MANIFEST:NO "/OUT:$binary" app.res user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib propsys.lib uuid.lib comctl32.lib dwmapi.lib winhttp.lib bcrypt.lib
         if ($LASTEXITCODE) { throw "C build failed for $arch." }
+        if ($VerifyUpgrade) {
+            & (Join-Path $PSScriptRoot 'Test-SilentUpgrade.ps1') -Root $root -Stage $stage -Compiler $compiler -CurrentBinary $binary -Inno $inno -ResourceCompiler (Join-Path $sdk 'bin\rc.exe') -Version $version
+            continue
+        }
         if ($Screenshots) {
             & $binary
             if ($LASTEXITCODE) { throw 'Screenshot rendering failed.' }

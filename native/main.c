@@ -17,9 +17,9 @@
 #define STATE_DISABLED 2
 
 enum { TAB_OUTPUT, TAB_INPUT, TAB_SETTINGS, TAB_KEYS, TAB_ABOUT };
-enum { ACT_TAB=1, ACT_DEVICE, ACT_PREF, ACT_SOUND, ACT_CHECK, ACT_INSTALL, ACT_LINK, ACT_KEY_NEW, ACT_KEY_EDIT };
+enum { ACT_TAB=1, ACT_DEVICE, ACT_PREF, ACT_SOUND, ACT_CHECK, ACT_INSTALL, ACT_LINK, ACT_KEY_NEW, ACT_KEY_EDIT, ACT_FAVORITE };
 enum { PREF_LANG, PREF_THEME, PREF_CLOSE, PREF_AUTO, PREF_MIN, PREF_DUAL, PREF_DISABLED, PREF_DISCONNECTED, PREF_KEYS, PREF_UPDATE };
-enum { IDM_DEVICE=1000, IDM_SWITCH=2000, IDM_OPEN, IDM_EXIT, IDM_DEFAULT, IDM_CALLS, IDM_START, IDM_FAVORITE, IDM_KEY, IDM_REMOVE };
+enum { IDM_DEVICE=1000, IDM_SWITCH=2000, IDM_OPEN, IDM_EXIT, IDM_DEFAULT, IDM_CALLS, IDM_START, IDM_FAVORITE, IDM_KEY, IDM_REMOVE, IDM_CHECK };
 enum { ID_UPDATE_YES = 700, ID_UPDATE_LATER };
 
 typedef struct { RECT rect; int action, index; } Hit;
@@ -27,6 +27,7 @@ typedef struct { WCHAR path[ICON_LEN]; HICON icon; } Icon;
 typedef struct {
     COLORREF background, surface, raised, text, muted, line, accent, tint, white, danger;
 } Palette;
+typedef struct { WCHAR title[512]; BOOL separator, checked; } MenuRow;
 
 static HWND window;
 static Preferences prefs;
@@ -34,7 +35,8 @@ static Snapshot *snapshot;
 static HINSTANCE module;
 static HANDLE mutex;
 static HFONT regular, caption, heading, strong;
-static HICON brand, task_icon;
+static HICON brand, task_icon, about_icon;
+static int about_icon_size;
 static WCHAR task_id[ID_LEN], task_path[ICON_LEN];
 static Icon icons[64];
 static unsigned icon_count;
@@ -44,7 +46,7 @@ static int binding_position = -1;
 static BOOL capture_key, delayed_click, double_release, tray_ready, audio_busy, audio_slow, update_busy, install_busy;
 static WCHAR capture_id[ID_LEN], status[256], update_status[256], offered_version[32];
 static UpdateResult offer;
-static Hit hits[MAX_ENDPOINTS+32];
+static Hit hits[2*MAX_ENDPOINTS+32];
 static unsigned hit_count;
 static POINT mouse = {-1,-1};
 static DWORD colors_dark;
@@ -193,6 +195,9 @@ static HICON row_icon(const WCHAR *location) {
 static void clear_icons(void) {
     for (unsigned i=0; i<icon_count; ++i) if (icons[i].icon) DestroyIcon(icons[i].icon);
     icon_count=0;
+    if (about_icon) DestroyIcon(about_icon);
+    about_icon=NULL;
+    about_icon_size=0;
 }
 
 static void tray_icon(BOOL rebuild) {
@@ -256,10 +261,90 @@ static void cycle_output(void) {
     if (next && !next->is_default) select_audio(next->id,FALSE);
 }
 
+static BOOL measure_menu(MEASUREITEMSTRUCT *item) {
+    if (item->CtlType!=ODT_MENU || !item->itemData) return FALSE;
+    const MenuRow *row=(const MenuRow *)item->itemData;
+    HDC dc=GetDC(window);
+    SIZE text={0};
+    if (dc) {
+        HGDIOBJ font=SelectObject(dc,regular);
+        GetTextExtentPoint32W(dc,row->title,(int)wcslen(row->title),&text);
+        SelectObject(dc,font);
+        ReleaseDC(window,dc);
+    }
+    item->itemWidth=(UINT)min(dp(480),max(dp(180),text.cx+dp(50)));
+    item->itemHeight=(UINT)dp(row->separator?10:29);
+    return TRUE;
+}
+
+static BOOL draw_menu(const DRAWITEMSTRUCT *item) {
+    if (item->CtlType!=ODT_MENU || !item->itemData) return FALSE;
+    const MenuRow *row=(const MenuRow *)item->itemData;
+    Palette p=palette();
+    RECT rect=item->rcItem;
+    BOOL disabled=(item->itemState&(ODS_DISABLED|ODS_GRAYED))!=0;
+    solid(item->hDC,rect,p.surface);
+    if (row->separator) {
+        solid(item->hDC,box(rect.left+dp(8),rect.top+(rect.bottom-rect.top)/2,
+            rect.right-rect.left-dp(16),dp(1)),p.line);
+        return TRUE;
+    }
+    if (!disabled && (item->itemState&ODS_SELECTED)) {
+        RECT highlight=rect; InflateRect(&highlight,-dp(4),-dp(1));
+        rounded(item->hDC,highlight,9,p.tint,p.tint);
+    }
+    if (row->checked || (item->itemState&ODS_CHECKED)) {
+        int x=rect.left+dp(9), y=rect.top+(rect.bottom-rect.top-dp(18))/2;
+        rounded(item->hDC,box(x,y,dp(18),dp(18)),7,p.tint,p.tint);
+        HPEN pen=CreatePen(PS_SOLID,max(1,dp(2)),p.accent);
+        if (pen) {
+            HGDIOBJ before=SelectObject(item->hDC,pen);
+            POINT tick[]={{x+dp(4),y+dp(9)},{x+dp(8),y+dp(13)},{x+dp(14),y+dp(5)}};
+            Polyline(item->hDC,tick,ARRAYSIZE(tick));
+            SelectObject(item->hDC,before);
+            DeleteObject(pen);
+        }
+    }
+    rect.left+=dp(33);
+    rect.right-=dp(10);
+    label(item->hDC,disabled?caption:regular,disabled?p.muted:p.text,rect,row->title,0);
+    return TRUE;
+}
+
 static UINT popup(HMENU menu, POINT point) {
+    int count=GetMenuItemCount(menu);
+    MenuRow *rows=count>0?calloc((size_t)count,sizeof(*rows)):NULL;
+    HBRUSH background=NULL;
+    if (rows) {
+        background=CreateSolidBrush(palette().surface);
+        MENUINFO style={sizeof(style),MIM_BACKGROUND};
+        style.hbrBack=background;
+        if (background) SetMenuInfo(menu,&style);
+        for (int i=0;i<count;++i) {
+            MENUITEMINFOW info={sizeof(info),MIIM_FTYPE|MIIM_STATE};
+            if (!GetMenuItemInfoW(menu,i,TRUE,&info)) continue;
+            MenuRow *row=&rows[i];
+            row->separator=(info.fType&MFT_SEPARATOR)!=0;
+            row->checked=(info.fState&MFS_CHECKED)!=0;
+            WCHAR text[512];
+            int length=GetMenuStringW(menu,(UINT)i,text,ARRAYSIZE(text),MF_BYPOSITION);
+            unsigned to=0;
+            for (int from=0;from<length && to+1<ARRAYSIZE(row->title);++from) {
+                if (text[from]==L'&' && from+1<length && text[from+1]==L'&') ++from;
+                row->title[to++]=text[from];
+            }
+            info.fMask|=MIIM_DATA;
+            info.dwItemData=(ULONG_PTR)row;
+            info.fType=(info.fType&~MFT_SEPARATOR)|MFT_OWNERDRAW;
+            if (row->separator) info.fState|=MFS_DISABLED;
+            SetMenuItemInfoW(menu,i,TRUE,&info);
+        }
+    }
     SetForegroundWindow(window);
-    UINT selection=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON|TPM_NONOTIFY,point.x,point.y,0,window,NULL);
+    UINT selection=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,point.x,point.y,0,window,NULL);
     PostMessageW(window,WM_NULL,0,0); DestroyMenu(menu);
+    if (background) DeleteObject(background);
+    free(rows);
     return selection;
 }
 
@@ -271,6 +356,9 @@ static void menu_label(const WCHAR *name, WCHAR out[512]) {
     }
     out[written]=0;
 }
+
+static void check_update(BOOL manual);
+static void change_page(int target);
 
 static void tray_menu(POINT point) {
     HMENU menu=CreatePopupMenu();
@@ -291,10 +379,12 @@ static void tray_menu(POINT point) {
     }
     AppendMenuW(menu,MF_STRING,IDM_SWITCH,tr(L"Переключить",L"Switch"));
     AppendMenuW(menu,MF_STRING,IDM_OPEN,tr(L"Открыть",L"Open"));
+    AppendMenuW(menu,MF_STRING|(update_busy?MF_GRAYED:0),IDM_CHECK,tr(L"Проверить обновления",L"Check for updates"));
     AppendMenuW(menu,MF_STRING,IDM_EXIT,tr(L"Выход",L"Quit"));
     UINT command=popup(menu,point);
     if (command==IDM_SWITCH) cycle_output();
     else if (command==IDM_OPEN) focus_window();
+    else if (command==IDM_CHECK) { change_page(TAB_ABOUT); focus_window(); check_update(TRUE); }
     else if (command==IDM_EXIT) DestroyWindow(window);
     else if (command>=IDM_DEVICE && command<IDM_DEVICE+count) select_audio(ids[command-IDM_DEVICE],FALSE);
     free(ids);
@@ -439,14 +529,31 @@ static void panel_title(HDC dc, Palette p, int x, int w, const WCHAR *subtitle) 
 static void tabs(HDC dc, Palette p, int x, int width) {
     const WCHAR *titles[]={tr(L"Вывод",L"Playback"),tr(L"Запись",L"Recording"),
         tr(L"Настройки",L"Settings"),tr(L"Клавиши",L"Shortcuts"),tr(L"О программе",L"About")};
-    rounded(dc,box(x,dp(17),width,dp(42)),20,p.raised,p.raised);
-    int segment=(width-dp(8))/5;
+    const int gap=dp(4), available=width-gap*4;
+    int widths[5], total=0, used=0;
+    HGDIOBJ font=SelectObject(dc,strong);
     for (int i=0;i<5;++i) {
-        RECT cell=box(x+dp(4)+i*segment,dp(21),segment,dp(34));
+        SIZE text={0};
+        GetTextExtentPoint32W(dc,titles[i],(int)wcslen(titles[i]),&text);
+        widths[i]=text.cx+dp(19); total+=widths[i];
+    }
+    SelectObject(dc,font);
+    solid(dc,box(x,dp(60),width,dp(1)),p.line);
+    for (int i=0;i<5;++i) {
+        int segment=i==4?available-used:MulDiv(widths[i],available,total);
+        RECT cell=box(x+used+i*gap,dp(17),segment,dp(36));
         BOOL active=page==i;
-        if (active || PtInRect(&cell,mouse)) rounded(dc,cell,15,active?p.surface:p.tint,active?p.line:p.tint);
+        if (active || PtInRect(&cell,mouse)) {
+            COLORREF fill=active?p.tint:p.raised;
+            rounded(dc,cell,12,fill,fill);
+        }
+        if (active) {
+            int marker=min(segment,dp(26));
+            rounded(dc,box(cell.left+(segment-marker)/2,dp(58),marker,dp(3)),4,p.accent,p.accent);
+        }
         label(dc,strong,active?p.accent:p.muted,cell,titles[i],DT_CENTER);
         hit(cell,ACT_TAB,i);
+        used+=segment;
     }
 }
 
@@ -473,7 +580,8 @@ static void draw_devices(HDC dc, Palette p, int x, int width, int height) {
         COLORREF fill=d->is_default?p.tint:(hover?p.raised:p.surface);
         rounded(dc,row,17,fill,keyboard_row==i?p.accent:p.line);
         DrawIconEx(dc,x+dp(12),top+dp(12),row_icon(d->icon),dp(31),dp(31),0,NULL,DI_NORMAL);
-        label(dc,regular,d->state==STATE_ACTIVE?p.text:p.muted,box(x+dp(53),top+dp(5),width-dp(83),dp(24)),d->name,0);
+        int detail_width=width-dp(d->input?68:104);
+        label(dc,regular,d->state==STATE_ACTIVE?p.text:p.muted,box(x+dp(53),top+dp(5),detail_width,dp(24)),d->name,0);
         const WCHAR *description=d->is_default?tr(L"По умолчанию",L"Default device"):
             d->communications?tr(L"Для связи",L"For communications"):
             d->state==STATE_ACTIVE?tr(L"Готово",L"Ready"):
@@ -482,8 +590,15 @@ static void draw_devices(HDC dc, Palette p, int x, int width, int height) {
         swprintf_s(detail,ARRAYSIZE(detail),L"%s%s%s",description,
             d->is_default&&d->communications?tr(L"  ·  Связь",L"  ·  Communications"):L"",
             !wcscmp(prefs.startup[d->input],d->id)?tr(L"  ·  При запуске",L"  ·  On startup"):L"");
-        label(dc,caption,d->is_default?p.accent:p.muted,box(x+dp(53),top+dp(29),width-dp(84),dp(19)),detail,0);
-        if (!d->input && favorite(d->id)) label(dc,strong,p.accent,box(x+width-dp(30),top,dp(26),dp(55)),L"★",DT_CENTER);
+        label(dc,caption,d->is_default?p.accent:p.muted,box(x+dp(53),top+dp(29),detail_width,dp(19)),detail,0);
+        if (!d->input) {
+            BOOL selected=favorite(d->id);
+            RECT star=box(row.right-dp(44),top+dp(9),dp(35),dp(36));
+            if (PtInRect(&star,mouse)) rounded(dc,star,11,p.raised,p.raised);
+            COLORREF color=selected?(colors_dark?RGB(255,201,87):RGB(164,105,4)):p.muted;
+            label(dc,regular,color,star,selected?L"★":L"☆",DT_CENTER);
+            hit(star,ACT_FAVORITE,i);
+        }
         hit(row,ACT_DEVICE,i); top+=dp(61);
     }
     if (!total) label(dc,regular,p.muted,box(x,top,width,dp(36)),
@@ -494,8 +609,8 @@ static void draw_devices(HDC dc, Palette p, int x, int width, int height) {
         RECT thumb=box(x+width+dp(4),start,dp(3),height_bar);
         rounded(dc,thumb,4,p.muted,p.muted);
     }
-    button(dc,p,box(x,height-dp(37),dp(176),dp(28)),tr(L"Звук Windows",L"Windows sound"),FALSE,ACT_SOUND,0);
-    if (audio_busy) label(dc,caption,audio_slow?p.danger:p.muted,box(x+dp(186),height-dp(37),width-dp(186),dp(28)),
+    button(dc,p,box(x,height-dp(37),dp(221),dp(28)),tr(L"Настройка звука Windows",L"Windows sound settings"),FALSE,ACT_SOUND,0);
+    if (audio_busy) label(dc,caption,audio_slow?p.danger:p.muted,box(x+dp(231),height-dp(37),width-dp(231),dp(28)),
         audio_slow?tr(L"Windows долго отвечает…",L"Waiting for Windows…"):tr(L"Переключаю…",L"Switching…"),0);
 }
 
@@ -566,29 +681,37 @@ static void draw_keys(HDC dc, Palette p, int x, int width, int height) {
 static void draw_about(HDC dc, Palette p, int x, int width) {
     WCHAR version[40], compiler[128];
     swprintf_s(version,ARRAYSIZE(version),tr(L"Версия %s",L"Version %s"),APP_VERSION);
-    swprintf_s(compiler,ARRAYSIZE(compiler),L"%s  ·  MSVC %d.%02d",BUILD_YEAR_W,_MSC_VER/100,_MSC_VER%100);
     rounded(dc,box(x,dp(78),width,dp(90)),21,p.surface,p.line);
-    DrawIconEx(dc,x+dp(16),dp(96),brand,dp(51),dp(51),0,NULL,DI_NORMAL);
+    int icon_size=dp(52);
+    if (about_icon_size!=icon_size) {
+        if (about_icon) DestroyIcon(about_icon);
+        about_icon=NULL;
+        about_icon_size=icon_size;
+        LoadIconWithScaleDown(module?module:GetModuleHandleW(NULL),MAKEINTRESOURCEW(101),icon_size,icon_size,&about_icon);
+    }
+    DrawIconEx(dc,x+dp(16),dp(96),about_icon?about_icon:brand,icon_size,icon_size,0,NULL,DI_NORMAL);
     label(dc,heading,p.text,box(x+dp(83),dp(92),width-dp(98),dp(34)),APP_NAME,0);
     label(dc,strong,p.accent,box(x+dp(84),dp(129),width-dp(98),dp(22)),version,0);
-    rounded(dc,box(x,dp(181),width,dp(111)),18,p.surface,p.line);
-    const WCHAR *rows[]={tr(L"Разработчик",L"Developer"),tr(L"Сборка",L"Build"),tr(L"Платформа",L"Platform")};
-    const WCHAR *values[]={L"nr084",compiler,L"Win32 · Core Audio · WinHTTP"};
-    for (int i=0;i<3;++i) {
+    rounded(dc,box(x,dp(181),width,dp(142)),18,p.surface,p.line);
+    const WCHAR *rows[]={tr(L"Разработчик",L"Developer"),tr(L"Дата компиляции",L"Build date"),
+        tr(L"Компилятор",L"Compiler"),tr(L"Платформа",L"Platform")};
+    swprintf_s(compiler,ARRAYSIZE(compiler),L"MSVC %d.%02d",_MSC_VER/100,_MSC_VER%100);
+    const WCHAR *values[]={L"nr084",BUILD_DATE_W,compiler,L"Win32 · Core Audio · WinHTTP"};
+    for (int i=0;i<4;++i) {
         int y=dp(190+31*i);
         label(dc,caption,p.muted,box(x+dp(13),y,dp(125),dp(29)),rows[i],0);
         label(dc,regular,p.text,box(x+dp(140),y,width-dp(155),dp(29)),values[i],DT_RIGHT);
     }
-    label(dc,strong,p.text,box(x,dp(302),width,dp(24)),tr(L"Обновления",L"Updates"),0);
-    label(dc,caption,p.muted,box(x,dp(330),width,dp(25)),update_status[0]?update_status:
+    label(dc,strong,p.text,box(x,dp(333),width,dp(24)),tr(L"Обновления",L"Updates"),0);
+    label(dc,caption,p.muted,box(x,dp(361),width,dp(25)),update_status[0]?update_status:
         prefs.auto_update?tr(L"Автоматическая проверка включена",L"Automatic checks enabled"):
         tr(L"Автоматическая проверка выключена",L"Automatic checks disabled"),0);
     int next=x;
     if (offer.status==UPDATE_OFFER&&!update_busy) {
-        button(dc,p,box(next,dp(361),dp(117),dp(33)),tr(L"Установить",L"Install"),TRUE,ACT_INSTALL,0); next+=dp(126);
+        button(dc,p,box(next,dp(392),dp(117),dp(33)),tr(L"Установить",L"Install"),TRUE,ACT_INSTALL,0); next+=dp(126);
     }
-    button(dc,p,box(next,dp(361),dp(154),dp(33)),tr(L"Проверить сейчас",L"Check now"),next==x&&!update_busy,update_busy?0:ACT_CHECK,0);
-    button(dc,p,box(x+width-dp(68),dp(361),dp(68),dp(33)),L"GitHub",FALSE,ACT_LINK,0);
+    button(dc,p,box(next,dp(392),dp(154),dp(33)),tr(L"Проверить сейчас",L"Check now"),next==x&&!update_busy,update_busy?0:ACT_CHECK,0);
+    button(dc,p,box(x+width-dp(68),dp(392),dp(68),dp(33)),L"GitHub",FALSE,ACT_LINK,0);
 }
 
 static void draw_client(HDC dc, RECT client) {
@@ -602,7 +725,7 @@ static void draw_client(HDC dc, RECT client) {
     else draw_about(dc,p,x,width);
     if (status[0]) {
         RECT error=box(x,client.bottom-dp(27),width,dp(24));
-        if (page==TAB_OUTPUT||page==TAB_INPUT) error.left+=dp(184);
+        if (page==TAB_OUTPUT||page==TAB_INPUT) error.left+=dp(231);
         label(dc,caption,p.danger,error,status,0);
     }
 }
@@ -680,6 +803,7 @@ static void click(POINT point, BOOL context) {
         const Hit item=hits[i];
         if (capture_key && item.action!=ACT_TAB) return;
         if (context) {
+            if (item.action==ACT_FAVORITE) continue;
             if (item.action==ACT_DEVICE && snapshot && (unsigned)item.index<snapshot->count)
                 device_menu(&snapshot->devices[item.index],screen);
             else if (item.action==ACT_KEY_EDIT) {
@@ -696,6 +820,10 @@ static void click(POINT point, BOOL context) {
         }
         switch (item.action) {
         case ACT_TAB: change_page(item.index); break;
+        case ACT_FAVORITE:
+            if (snapshot && (unsigned)item.index<snapshot->count && !snapshot->devices[item.index].input) {
+                toggle_favorite(snapshot->devices[item.index].id); config(TRUE); redraw();
+            } break;
         case ACT_DEVICE:
             if (snapshot && (unsigned)item.index<snapshot->count) {
                 const Device *d=&snapshot->devices[item.index];
@@ -773,6 +901,8 @@ static LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM
     case WM_NCCREATE: window=hwnd; break;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: paint(hwnd); return 0;
+    case WM_MEASUREITEM: if (measure_menu((MEASUREITEMSTRUCT *)lparam)) return TRUE; break;
+    case WM_DRAWITEM: if (draw_menu((const DRAWITEMSTRUCT *)lparam)) return TRUE; break;
     case WM_SIZE: redraw(); return 0;
     case WM_GETMINMAXINFO: {
         MINMAXINFO *size=(MINMAXINFO *)lparam;

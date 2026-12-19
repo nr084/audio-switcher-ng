@@ -9,7 +9,8 @@
 #include <wchar.h>
 
 #define APP_NAME L"Audio-Switcher-ng"
-#define APP_VERSION L"1.1"
+#define APP_VERSION L"1.2"
+#define SILENT_UPDATE_FLAGS L"/VERYSILENT /SUPPRESSMSGBOXES /SP- /NORESTART /CLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /AUDIOUPGRADE=1"
 #define APP_MUTEX L"Local\\nr084.AudioSwitcherNg"
 #define APP_SETTINGS L"Software\\nr084\\Audio-Switcher-ng"
 #define MAX_ENDPOINTS 128

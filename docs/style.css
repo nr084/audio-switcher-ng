@@ -58,7 +58,8 @@ p { color: var(--muted) }
 }
 .downloads p { margin-bottom: 0 }
 .download-links { flex-wrap: wrap }
-.gallery { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem }
+.gallery { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem }
+.menu-gallery { max-width: 700px; margin: 1rem auto 0 }
 .footer { justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--line); padding-block: 1.35rem; color: var(--muted) }
 .footer nav { flex-wrap: wrap }
 @media (max-width: 800px) {
