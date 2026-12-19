@@ -4,31 +4,76 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Audio-Switcher-ng</title>
+  <meta name="description" content="Audio-Switcher-ng — открытая утилита для переключения динамиков, наушников и микрофонов из трея Windows.">
+  <title>Audio-Switcher-ng — переключатель звука для Windows</title>
   <link rel="stylesheet" href="style.css">
+  <script src="release.js" defer></script>
   <script src="language.js" defer></script>
 </head>
 <body>
-  <header class="shell">
+  <header class="shell masthead">
     <a class="wordmark" href="./">Audio-Switcher-ng</a>
-    <div class="languages" role="group" aria-label="Language">
-      <button value="ru" aria-pressed="true">RU</button>
-      <button value="en" aria-pressed="false">EN</button>
+    <div class="top-links">
+      <a href="https://github.com/nr084/audio-switcher-ng">GitHub</a>
+      <div class="languages" role="group" aria-label="Language">
+        <button type="button" value="ru" aria-pressed="true" lang="ru">RU</button>
+        <button type="button" value="en" aria-pressed="false" lang="en">EN</button>
+      </div>
     </div>
   </header>
   <main class="shell">
-    <section class="intro">
-      <p class="platform">Windows 10 / 11 · x86, x64, ARM64</p>
-      <h1 data-ru="Звук там, где он нужен" data-en="Sound where you want it">Звук там, где он нужен</h1>
-      <p class="lead" data-ru="Переключайте динамики, монитор и наушники одним кликом по значку в трее." data-en="Switch between speakers, your monitor and headphones with one click in the system tray.">Переключайте динамики, монитор и наушники одним кликом по значку в трее.</p>
-      <a class="release" href="https://github.com/nr084/audio-switcher-ng/releases" data-ru="Релизы на GitHub" data-en="GitHub releases">Релизы на GitHub</a>
+    <section class="hero">
+      <div class="intro">
+        <p class="platform">Windows 10 / 11 <span data-release></span></p>
+        <h1 data-ru="Звук там, где он нужен" data-en="Sound where you want it">Звук там, где он нужен</h1>
+        <p class="lead" data-ru="Переключайте динамики, монитор и наушники одним кликом по значку в трее." data-en="Switch between speakers, your monitor and headphones with one click in the system tray.">Переключайте динамики, монитор и наушники одним кликом по значку в трее.</p>
+        <a class="primary" href="#download" data-ru="Скачать для Windows" data-en="Download for Windows">Скачать для Windows</a>
+      </div>
+      <figure class="capture hero-capture">
+        <a href="screenshots/playback.png">
+          <img width="660" height="570" src="screenshots/playback.png" alt="Устройства вывода в тёмной теме" data-alt-ru="Устройства вывода в тёмной теме" data-alt-en="Playback devices in dark mode">
+        </a>
+        <figcaption data-ru="Вывод · тёмная тема" data-en="Playback · dark mode">Вывод · тёмная тема</figcaption>
+      </figure>
     </section>
-    <section class="features" aria-label="Features">
-      <article><h2 data-ru="Вывод и запись" data-en="Playback and recording">Вывод и запись</h2><p data-ru="Выбирайте системные устройства и отдельные устройства для связи." data-en="Set system defaults and separate devices for communications.">Выбирайте системные устройства и отдельные устройства для связи.</p></article>
-      <article><h2 data-ru="Избранное" data-en="Favorites">Избранное</h2><p data-ru="Добавьте нужные выходы в цикл переключения и назначьте глобальные клавиши." data-en="Cycle through preferred outputs and assign global keyboard shortcuts.">Добавьте нужные выходы в цикл переключения и назначьте глобальные клавиши.</p></article>
-      <article><h2 data-ru="Установщик" data-en="Installer">Установщик</h2><p data-ru="Установка для всех пользователей или только для текущего пользователя." data-en="Install for all users or just the current user.">Установка для всех пользователей или только для текущего пользователя.</p></article>
+    <section class="downloads section" id="download" aria-labelledby="download-title">
+      <div>
+        <h2 id="download-title" data-ru="Скачать установщик" data-en="Download setup">Скачать установщик</h2>
+        <p data-ru="Windows 10 и 11. Установка для всех пользователей или только для вас." data-en="Windows 10 and 11. Install for everyone or just your account.">Windows 10 и 11. Установка для всех пользователей или только для вас.</p>
+      </div>
+      <div class="download-links">
+        <a class="primary" href="https://github.com/nr084/audio-switcher-ng/releases/latest/download/Audio-Switcher-ng-setup-x64.exe">x64</a>
+        <a class="secondary" href="https://github.com/nr084/audio-switcher-ng/releases/latest/download/Audio-Switcher-ng-setup-x86.exe">x86</a>
+        <a class="secondary" href="https://github.com/nr084/audio-switcher-ng/releases/latest/download/Audio-Switcher-ng-setup-arm64.exe">ARM64</a>
+        <a class="notes" href="https://github.com/nr084/audio-switcher-ng/releases/latest" data-ru="Что нового" data-en="Release notes">Что нового</a>
+      </div>
+    </section>
+    <section class="section" aria-labelledby="screens-title">
+      <h2 id="screens-title" data-ru="Интерфейс" data-en="Inside the app">Интерфейс</h2>
+      <p data-ru="Скриншоты приложения с демонстрационными устройствами." data-en="Screenshots of the app using sample devices.">Скриншоты приложения с демонстрационными устройствами.</p>
+      <div class="gallery">
+        <figure class="capture">
+          <a href="screenshots/recording.png"><img width="660" height="570" src="screenshots/recording.png" loading="lazy" alt="Список микрофонов" data-alt-ru="Список микрофонов" data-alt-en="Recording devices"></a>
+          <figcaption data-ru="Запись · системный микрофон и устройство связи" data-en="Recording · system default and communications device">Запись · системный микрофон и устройство связи</figcaption>
+        </figure>
+        <figure class="capture">
+          <a href="screenshots/shortcuts.png"><img width="660" height="570" src="screenshots/shortcuts.png" loading="lazy" alt="Список горячих клавиш" data-alt-ru="Список горячих клавиш" data-alt-en="Assigned keyboard shortcuts"></a>
+          <figcaption data-ru="Горячие клавиши · переключение из любого приложения" data-en="Keyboard shortcuts · switch from any app">Горячие клавиши · переключение из любого приложения</figcaption>
+        </figure>
+        <figure class="capture">
+          <a href="screenshots/settings.png"><img width="660" height="570" src="screenshots/settings.png" loading="lazy" alt="Настройки приложения в светлой теме" data-alt-ru="Настройки приложения в светлой теме" data-alt-en="Preferences in light mode"></a>
+          <figcaption data-ru="Настройки · язык, тема и автозапуск" data-en="Preferences · language, theme and startup">Настройки · язык, тема и автозапуск</figcaption>
+        </figure>
+      </div>
     </section>
   </main>
-  <footer class="shell"><a href="https://github.com/nr084/audio-switcher-ng">GitHub</a><span>nr084</span></footer>
+  <footer class="shell footer">
+    <span>Audio-Switcher-ng · nr084</span>
+    <nav aria-label="GitHub">
+      <a href="https://github.com/nr084/audio-switcher-ng" data-ru="Исходный код" data-en="Source code">Исходный код</a>
+      <a href="https://github.com/nr084/audio-switcher-ng/blob/main/LICENSE">MIT</a>
+      <a href="https://github.com/nr084/audio-switcher-ng/issues" data-ru="Сообщить об ошибке" data-en="Report an issue">Сообщить об ошибке</a>
+    </nav>
+  </footer>
 </body>
 </html>

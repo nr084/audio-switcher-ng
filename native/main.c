@@ -591,14 +591,7 @@ static void draw_about(HDC dc, Palette p, int x, int width) {
     button(dc,p,box(x+width-dp(68),dp(361),dp(68),dp(33)),L"GitHub",FALSE,ACT_LINK,0);
 }
 
-static void paint(HWND hwnd) {
-    PAINTSTRUCT ps;
-    HDC target=BeginPaint(hwnd,&ps);
-    RECT client; GetClientRect(hwnd,&client);
-    HDC buffer=CreateCompatibleDC(target);
-    HBITMAP image=CreateCompatibleBitmap(target,client.right,client.bottom);
-    HGDIOBJ previous=(buffer&&image)?SelectObject(buffer,image):NULL;
-    HDC dc=previous?buffer:target;
+static void draw_client(HDC dc, RECT client) {
     Palette p=palette(); hit_count=0;
     solid(dc,client,p.background);
     int x=dp(20), width=client.right-2*x;
@@ -612,6 +605,16 @@ static void paint(HWND hwnd) {
         if (page==TAB_OUTPUT||page==TAB_INPUT) error.left+=dp(184);
         label(dc,caption,p.danger,error,status,0);
     }
+}
+
+static void paint(HWND hwnd) {
+    PAINTSTRUCT ps;
+    HDC target=BeginPaint(hwnd,&ps);
+    RECT client; GetClientRect(hwnd,&client);
+    HDC buffer=CreateCompatibleDC(target);
+    HBITMAP image=CreateCompatibleBitmap(target,client.right,client.bottom);
+    HGDIOBJ previous=(buffer&&image)?SelectObject(buffer,image):NULL;
+    draw_client(previous?buffer:target,client);
     if (previous) { BitBlt(target,0,0,client.right,client.bottom,buffer,0,0,SRCCOPY); SelectObject(buffer,previous); }
     if (image) DeleteObject(image);
     if (buffer) DeleteDC(buffer);

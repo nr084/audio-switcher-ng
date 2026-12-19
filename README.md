@@ -1,35 +1,54 @@
 # Audio-Switcher-ng
 
-Утилита nr084 для Windows 10 и 11 на C17 и Win32. Установщики выпускаются для x86, x64 и ARM64.
+Переключайте динамики, наушники и микрофоны из трея Windows. Открытая утилита на C17 и Win32 для Windows 10 и 11.
 
-- Один клик в трее переключает активные выходы. Если среди них есть избранные, переключение идёт по ним. Двойной клик открывает окно и запрашивает фокус.
-- Правый клик в трее открывает список выходов и микрофонов с отметками устройств по умолчанию. Там же доступны «Переключить», «Открыть» и «Выход».
-- Значки устройств берутся из панели «Звук» Windows. Чтобы изменить значок в списке и трее, откройте свойства устройства и нажмите «Сменить значок».
-- На вкладке устройства правый клик открывает настройки связи, выбора при запуске, избранного и горячих клавиш. На вкладке «Клавиши» сочетание записывается непосредственно с клавиатуры.
-- Интерфейс поддерживает русский и английский языки, системную, светлую и тёмную темы, а также DPI монитора.
-- Автоматическая проверка обновлений выполняется не чаще одного раза за 24 часа. Ручная проверка не ограничена интервалом. Перед запуском нового установщика проверяются размер и SHA-256 из метаданных релиза GitHub.
+[Сайт проекта и скриншоты](https://nr084.github.io/audio-switcher-ng/) · [Последний релиз](https://github.com/nr084/audio-switcher-ng/releases/latest) · [MIT](LICENSE) · [English](#english)
 
-## Установка
+[![Вкладка вывода Audio-Switcher-ng в тёмной теме](docs/screenshots/playback.png)](https://nr084.github.io/audio-switcher-ng/#screens-title)
 
-Для всех пользователей установщик по умолчанию выбирает Program Files. При выборе установки только для текущего пользователя программа устанавливается в `%LOCALAPPDATA%\Programs\Audio-Switcher-ng`.
+## Скачать
 
-## Сборка
+| Windows | Установщик |
+| --- | --- |
+| 64-разрядная, Intel / AMD | [x64](https://github.com/nr084/audio-switcher-ng/releases/latest/download/Audio-Switcher-ng-setup-x64.exe) |
+| 32-разрядная | [x86](https://github.com/nr084/audio-switcher-ng/releases/latest/download/Audio-Switcher-ng-setup-x86.exe) |
+| Windows на Arm | [ARM64](https://github.com/nr084/audio-switcher-ng/releases/latest/download/Audio-Switcher-ng-setup-arm64.exe) |
 
-Скрипт копирует из Visual Studio Build Tools и Windows SDK необходимые компоненты в `.tools`. Распакуйте UPX в `.tools/upx`, Inno Setup в `.tools/inno`.
+Для всех пользователей установщик выбирает Program Files. При установке только для текущего пользователя путь по умолчанию — `%LOCALAPPDATA%\Programs\Audio-Switcher-ng`.
+
+## Управление
+
+- **Один клик по трею** переключает активные выходы. При наличии доступных избранных выходов переключение идёт по ним.
+- **Двойной клик** открывает окно. **Правый клик** показывает выходы и микрофоны с отметками устройств по умолчанию.
+- Правый клик по устройству в окне открывает настройки связи, выбора при запуске, избранного и горячих клавиш. Значок устройства можно изменить в его свойствах в классической панели «Звук» Windows.
+- В интерфейсе доступны два языка, светлая, тёмная и системная темы и поддержка HiDPI.
+- Автоматическая проверка обновлений выполняется не чаще одного раза за 24 часа. Ручная проверка доступна во вкладке «О программе». Перед запуском нового установщика проверяются размер и SHA-256.
+
+## Сборка и участие
+
+Понадобятся Visual Studio Build Tools с MSVC и Windows SDK, UPX в `.tools/upx` и Inno Setup в `.tools/inno`. Команды выполняются в PowerShell 7 из корня проекта.
 
 ```powershell
 .\scripts\Initialize-Msvc.ps1
-.\scripts\Build.ps1
+.\scripts\Build.ps1 -Verify
+.\scripts\Build.ps1 -Architecture x64
 ```
 
-Установщики записываются в `dist/<версия>`. Параметр `-Architecture x64` собирает одну архитектуру. Параметр `-Verify` проверяет, что окно отвечает, пока поток обработки звука искусственно задержан.
+Без `-Architecture` собираются все три установщика в `dist/<версия>`. В режиме `-Verify` проверяется отзывчивость окна при задержке аудиопотока.
 
-## Страница и релизы
+[Сообщить об ошибке](https://github.com/nr084/audio-switcher-ng/issues/new) · [Предложить изменение](https://github.com/nr084/audio-switcher-ng/pulls). В отчёте об ошибке укажите версию программы, сборку Windows, архитектуру и шаги для воспроизведения.
 
-Исходник GitHub Pages находится в `docs`. Для обновлений нужен стабильный релиз вида `v1.1`, файлы `Audio-Switcher-ng-setup-x86.exe`, `Audio-Switcher-ng-setup-x64.exe`, `Audio-Switcher-ng-setup-arm64.exe` и SHA-256 в метаданных GitHub Releases. Правила репозитория описаны в `PROJECT-RULES.txt`.
+## Публикация релиза
+
+1. Обновите версию в `native/app.h`.
+2. Выполните `.\scripts\Build.ps1 -Screenshots`. Команда обновит PNG в `docs/screenshots` и версию на сайте. Скриншоты создаются отрисовщиком приложения с демонстрационными устройствами.
+3. Проверьте README, галерею и описание изменений. Выполните `.\scripts\Build.ps1 -Verify` и `.\scripts\Build.ps1`. Сборка установщиков требует скриншоты и метаданные текущей версии.
+4. Опубликуйте исходники, сайт из `main:/docs` и стабильный релиз `v<версия>` с тремя установщиками. Проверьте доступность файлов и SHA-256 в метаданных GitHub Releases. Правила публикации описаны в [PROJECT-RULES.txt](PROJECT-RULES.txt).
 
 ## English
 
-Audio-Switcher-ng is a native Windows 10 and 11 utility written in C. Left-click the tray icon to switch active outputs or favorites. Double-click to open the window. Right-click for playback and recording devices. The app supports global shortcuts, system icons and HiDPI. Installers are available for x86, x64 and ARM64. Automatic update checks run at most once per 24 hours. Manual checks are available from About.
+Audio-Switcher-ng is a native Windows 10 and 11 utility for switching playback and recording devices from the tray. Left-click to cycle through active outputs or favorites, double-click to open the window, or right-click to pick a device. Global shortcuts, system device icons, dark mode and HiDPI are supported.
 
-Developer · nr084
+[Downloads and screenshots](https://nr084.github.io/audio-switcher-ng/) · [Issues](https://github.com/nr084/audio-switcher-ng/issues) · [MIT license](LICENSE)
+
+Maintained by nr084.
