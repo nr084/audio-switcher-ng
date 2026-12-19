@@ -1,86 +1,67 @@
 [CmdletBinding()]
-param(
-    [ValidateSet('x86','x64','arm64')]
-    [string[]] $Architecture = @('x86','x64','arm64')
-)
-
-$ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
-Push-Location $root
+param([ValidateSet('x86','x64','arm64')][string[]]$Architecture=@('x86','x64','arm64'),[switch]$Verify)
+$ErrorActionPreference='Stop'
+$root=Split-Path -Parent $PSScriptRoot
+$toolDir=Join-Path $root '.tools'
+$sdk=Join-Path $toolDir 'sdk'
+$inno=Join-Path $toolDir 'inno\ISCC.exe'
+$upx=Get-ChildItem (Join-Path $toolDir 'upx') -Filter upx.exe -Recurse | Select-Object -First 1
+if (!$upx -or !(Test-Path $inno)) { throw 'UPX and Inno Setup must be in .tools.' }
+$version=[regex]::Match((Get-Content -Raw (Join-Path $root 'native\app.h')),'(?m)^#define APP_VERSION L"(\d+\.\d+)"').Groups[1].Value
+if (!$version) { throw 'The public version must use MAJOR.MINOR.' }
+$output=(New-Item -ItemType Directory -Force (Join-Path $root "dist\$version")).FullName
+$stage=(New-Item -ItemType Directory (Join-Path $toolDir ('build-c-' + [Guid]::NewGuid().ToString('N')))).FullName
+$allow=@{x86='x86os';x64='x64os';arm64='arm64'}
+Push-Location $stage
 try {
-    $toolDir = Join-Path $root '.tools'
-    $env:RUSTUP_HOME = Join-Path $toolDir 'rustup'
-    $env:CARGO_HOME = Join-Path $toolDir 'cargo'
-    $env:CARGO_TARGET_DIR = Join-Path $toolDir 'build'
-    $env:AUDIOSWITCHER_BUILD_YEAR = [DateTime]::UtcNow.Year.ToString()
-    $rustup = Join-Path $env:CARGO_HOME 'bin\rustup.exe'
-    $cargo = Join-Path $env:CARGO_HOME 'bin\cargo.exe'
-    $upx = Get-ChildItem (Join-Path $toolDir 'upx') -Filter upx.exe -Recurse | Select-Object -First 1
-    $inno = Join-Path $toolDir 'inno\ISCC.exe'
-    if (!(Test-Path $rustup) -or !$upx -or !(Test-Path $inno)) {
-        throw 'Rustup, UPX and ISCC.exe must be under .tools.'
-    }
-    & $rustup update stable
-    if ($LASTEXITCODE) { throw 'Could not update stable Rust.' }
-    $targets = @{ x86='i686-pc-windows-msvc'; x64='x86_64-pc-windows-msvc'; arm64='aarch64-pc-windows-msvc' }
-    $allow = @{ x86='x86os'; x64='x64os'; arm64='arm64' }
-    $version = [regex]::Match((Get-Content -Raw Cargo.toml), '(?m)^version = "(\d+\.\d+)\.0"').Groups[1].Value
-    if (!$version) { throw 'Cargo package version must use MAJOR.MINOR.0.' }
-    $output = (New-Item -ItemType Directory -Force (Join-Path $root "dist\$version")).FullName
+    & (Join-Path $PSScriptRoot 'New-Icons.ps1') -Output $stage
+    $manifest=(Get-Content -Raw (Join-Path $root 'native\app.manifest')).Replace('version="1.1.0.0"',"version=`"$version.0.0`"")
+    $resource=(Get-Content -Raw (Join-Path $root 'native\resource.rc')).Replace('1,1,0,0',($version.Replace('.',',')+',0,0')).Replace('"1.1"',('"' + $version + '"'))
+    [IO.File]::WriteAllText((Join-Path $stage 'app.manifest'),$manifest)
+    [IO.File]::WriteAllText((Join-Path $stage 'app.rc'),$resource)
+    [IO.File]::WriteAllText((Join-Path $stage 'build_info.h'),('#define BUILD_YEAR_W L"' + [DateTime]::UtcNow.Year + '"'))
+    & (Join-Path $sdk 'bin\rc.exe') /nologo /foapp.res app.rc
+    if ($LASTEXITCODE) { throw 'Resource build failed.' }
     foreach ($arch in $Architecture) {
-        $target = $targets[$arch]
-        & $rustup target add --toolchain stable $target
-        if ($LASTEXITCODE) { throw "Could not install $target." }
-        $msvc = Join-Path $toolDir "msvc\$arch"
-        $sdk = Join-Path $toolDir 'sdk'
-        $link = Join-Path $msvc 'bin\link.exe'
-        if (!(Test-Path $link)) { throw "Local compiler missing for $arch. Run Initialize-Msvc.ps1." }
-        $env:CC = Join-Path $msvc 'bin\cl.exe'
-        $env:AR = Join-Path $msvc 'bin\lib.exe'
-        $env:LIB = "$msvc\lib;$sdk\lib\um\$arch;$sdk\lib\ucrt\$arch"
-        $env:INCLUDE = "$msvc\include;$sdk\include\ucrt;$sdk\include\um;$sdk\include\shared"
-        $targetLinker = 'CARGO_TARGET_' + $target.ToUpperInvariant().Replace('-', '_') + '_LINKER'
-        [Environment]::SetEnvironmentVariable($targetLinker, $link, 'Process')
-        $cargoArgs = @('+stable','build','--release','--locked','--target',$target)
-        & $cargo @cargoArgs
-        if ($LASTEXITCODE) { throw "Rust build failed for $arch." }
-        $portable = Join-Path $output "Audio-Switcher-ng-$arch.exe"
-        $binary = Join-Path $env:CARGO_TARGET_DIR "$target\release\audio-switcher-ng.exe"
-        $pack = Join-Path $output "Audio-Switcher-ng-$arch.pending.exe"
-        try {
-            Copy-Item -LiteralPath $binary -Destination $pack -Force
-            $packOutput = & $upx.FullName --best --ultra-brute $pack 2>&1
-            $packOutput | ForEach-Object { Write-Host $_ }
-            if ($LASTEXITCODE -eq 0) {
-                & $upx.FullName -t $pack
-                if ($LASTEXITCODE) { throw "UPX verification failed for $arch." }
-            } else { throw "UPX failed for $arch." }
-            [IO.File]::Move($pack, $portable, $true)
-            $buildDir = Join-Path $env:CARGO_TARGET_DIR "$target\release\build"
-            $appIcon = Get-ChildItem -LiteralPath $buildDir -Recurse -File -Filter 'setup.ico' |
-                Where-Object { $_.FullName -match '[\\/]audio-switcher-ng(?:-[a-f0-9]+)?[\\/]' } |
-                Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
-            if (!$appIcon) { throw "Missing application icon for $arch." }
-            $stage = (New-Item -ItemType Directory -Path (Join-Path $toolDir ('setup-' + [Guid]::NewGuid().ToString('N')))).FullName
-            $setup = Join-Path $stage "Audio-Switcher-ng-setup-$arch.exe"
-            try {
-                for ($attempt = 0; $attempt -lt 3; $attempt++) {
-                    $compileLog = & $inno "/DAppVersion=$version" "/DAppBinary=$portable" "/DAppIcon=$($appIcon.FullName)" "/DAppArch=$arch" "/DAllowed=$($allow[$arch])" "/O$stage" 'installer\setup.iss' 2>&1
-                    $code = $LASTEXITCODE
-                    $compileLog | ForEach-Object { Write-Host $_ }
-                    if ($code -eq 0) { break }
-                    if (($compileLog -join ' ') -notmatch 'EndUpdateResource failed|output file appears to be in use') { break }
-                    Start-Sleep -Seconds 2
+        $msvc=Join-Path $toolDir "msvc\$arch"
+        $compiler=Join-Path $msvc 'bin\cl.exe'
+        if (!(Test-Path $compiler)) { throw "Local compiler missing for $arch. Run Initialize-Msvc.ps1." }
+        $env:LIB="$msvc\lib;$sdk\lib\um\$arch;$sdk\lib\ucrt\$arch"
+        $env:INCLUDE="$msvc\include;$sdk\include\ucrt;$sdk\include\um;$sdk\include\shared"
+        $sources=Get-ChildItem -LiteralPath (Join-Path $root 'native') -Filter '*.c' | Select-Object -ExpandProperty FullName
+        $binary=Join-Path $stage "Audio-Switcher-ng-$arch.exe"
+        $defines=@()
+        if ($Verify) { $defines += '/DAUDIO_SWITCHER_VERIFY' }
+        & $compiler /nologo /std:c17 /utf-8 /O1 /GL /MT /W4 /D_WIN32_WINNT=0x0A00 @defines "/FI$stage\build_info.h" @sources /link /LTCG /SUBSYSTEM:WINDOWS /MANIFEST:NO "/OUT:$binary" app.res user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib propsys.lib uuid.lib comctl32.lib dwmapi.lib winhttp.lib bcrypt.lib
+        if ($LASTEXITCODE) { throw "C build failed for $arch." }
+        if ($Verify) {
+            if ($arch -ne 'arm64' -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
+                $test=Start-Process -FilePath $binary -ArgumentList '--verify' -WindowStyle Normal -PassThru
+                try {
+                    if (!$test.WaitForExit(8000) -or $test.ExitCode -ne 0) { throw "Responsiveness check failed for $arch." }
+                    Write-Host "Audio worker delay: UI responsiveness passed for $arch."
+                } finally {
+                    if (!$test.HasExited) { $test.Kill(); $test.WaitForExit() }
                 }
-                if ($code -ne 0) { throw "Inno Setup failed for $arch." }
-                [IO.File]::Move($setup, (Join-Path $output (Split-Path -Leaf $setup)), $true)
-            } finally {
-                Remove-Item -LiteralPath $setup,$stage -ErrorAction SilentlyContinue
             }
-        } finally {
-            Remove-Item -LiteralPath $pack,([IO.Path]::ChangeExtension($pack, '.upx')) -ErrorAction SilentlyContinue
+            continue
         }
+        & $upx.FullName --best --ultra-brute $binary
+        if ($LASTEXITCODE) { throw "UPX failed for $arch." }
+        & $upx.FullName -t $binary
+        if ($LASTEXITCODE) { throw "UPX verification failed for $arch." }
+        $setup=Join-Path $stage "Audio-Switcher-ng-setup-$arch.exe"
+        for($attempt=0;$attempt -lt 3;$attempt++) {
+            & $inno "/DAppVersion=$version" "/DAppBinary=$binary" "/DAppIcon=$stage\setup.ico" "/DAppArch=$arch" "/DAllowed=$($allow[$arch])" "/O$stage" (Join-Path $root 'installer\setup.iss')
+            if (!$LASTEXITCODE) { break }
+            Start-Sleep -Seconds 2
+        }
+        if ($LASTEXITCODE) { throw "Inno Setup failed for $arch." }
+        [IO.File]::Move($setup,(Join-Path $output (Split-Path -Leaf $setup)),$true)
     }
 } finally {
     Pop-Location
+    if ((Resolve-Path -LiteralPath $stage).Path -eq $stage -and (Split-Path -Parent $stage) -eq $toolDir) {
+        Remove-Item -LiteralPath $stage -Recurse -Force
+    }
 }
