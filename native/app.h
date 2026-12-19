@@ -58,5 +58,4 @@ BOOL audio_switch(const WCHAR *id, BOOL communications, BOOL dual);
 void audio_stop(void);
 void update_start(HWND window, const UpdateResult *offer);
 void update_cleanup(void);
-BOOL migrate_preferences(Preferences *preferences);
 #endif

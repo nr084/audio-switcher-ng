@@ -62,10 +62,10 @@ static void setting(HKEY key, const WCHAR *name, void *data, DWORD size, DWORD t
         RegGetValueW(key, NULL, name, flags | RRF_ZEROONFAILURE, NULL, data, &size); }
 }
 
-static BOOL config(BOOL save) {
+static void config(BOOL save) {
     HKEY key;
     if ((save ? RegCreateKeyExW(HKEY_CURRENT_USER, APP_SETTINGS, 0, NULL, 0, KEY_SET_VALUE, NULL, &key, NULL)
-              : RegOpenKeyExW(HKEY_CURRENT_USER, APP_SETTINGS, 0, KEY_QUERY_VALUE, &key)) != ERROR_SUCCESS) return FALSE;
+              : RegOpenKeyExW(HKEY_CURRENT_USER, APP_SETTINGS, 0, KEY_QUERY_VALUE, &key)) != ERROR_SUCCESS) return;
 #define WIDE_INNER(s) L##s
 #define WIDE(s) WIDE_INNER(s)
 #define LOAD_FIELD(member, type) do { __pragma(warning(suppress: 4127))     if (save || RegQueryValueExW(key, WIDE(#member), NULL, NULL, NULL, NULL) == ERROR_SUCCESS)         setting(key, WIDE(#member), &prefs.member, sizeof(prefs.member), type, save); } while (0)
@@ -76,7 +76,6 @@ static BOOL config(BOOL save) {
     LOAD_FIELD(startup,REG_BINARY); LOAD_FIELD(favorites,REG_BINARY); LOAD_FIELD(hotkeys,REG_BINARY);
 #undef LOAD_FIELD
     RegCloseKey(key);
-    return TRUE;
 }
 
 static BOOL system_dark(void) {
@@ -876,11 +875,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,PWSTR command,int show
     INITCOMMONCONTROLSEX controls={sizeof(controls),ICC_STANDARD_CLASSES}; InitCommonControlsEx(&controls);
     prefs.russian=PRIMARYLANGID(GetUserDefaultUILanguage())==LANG_RUSSIAN;
     prefs.close_to_tray=prefs.hotkeys_enabled=prefs.auto_update=1;
-    BOOL migrated=FALSE;
 #ifdef AUDIO_SWITCHER_VERIFY
     if (!verification)
 #endif
-    if (!config(FALSE) && migrate_preferences(&prefs)) { config(TRUE); migrated=TRUE; }
+    config(FALSE);
     dpi=GetDpiForSystem(); fonts();
     brand=LoadIconW(instance,MAKEINTRESOURCEW(101));
     WNDCLASSEXW cls={sizeof(cls)};
@@ -912,7 +910,6 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE previous,PWSTR command,int show
     }
     #endif
     update_cleanup();
-    if (migrated && prefs.autostart) autostart();
     register_hotkeys();
     SetTimer(window,TIMER_UPDATE,60000,NULL);
     check_update(FALSE);
