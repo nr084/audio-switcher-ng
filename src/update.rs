@@ -58,14 +58,9 @@ fn now() -> u64 {
         .as_secs()
 }
 
-fn version(text: &str) -> Option<(u32, u32, u32)> {
-    let mut parts = text.trim_start_matches('v').split('.');
-    let parsed = (
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-    );
-    parts.next().is_none().then_some(parsed)
+fn version(text: &str) -> Option<(u32, u32)> {
+    let (major, minor) = text.strip_prefix('v').unwrap_or(text).split_once('.')?;
+    Some((major.parse().ok()?, minor.parse().ok()?))
 }
 
 fn agent() -> ureq::Agent {
@@ -98,7 +93,7 @@ fn check() -> Result<Option<(String, Asset)>, Box<dyn std::error::Error>> {
     let Some(remote) = version(&release.tag_name) else {
         return Ok(None);
     };
-    if Some(remote) <= version(env!("CARGO_PKG_VERSION")) {
+    if Some(remote) <= version(env!("APP_VERSION")) {
         return Ok(None);
     }
     let architecture = match std::env::consts::ARCH {

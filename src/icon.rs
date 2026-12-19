@@ -1,4 +1,5 @@
-pub const BRAND: [u8; 3] = [54, 91, 220];
+pub const BRAND: [u8; 3] = [50, 89, 217];
+pub const SETUP: u32 = u32::MAX - 1;
 pub const SIZES: [usize; 10] = [16, 20, 24, 28, 32, 40, 48, 64, 128, 256];
 
 pub fn raster(size: usize, form: u32, accent: [u8; 3]) -> Vec<u8> {
@@ -15,6 +16,25 @@ pub fn raster(size: usize, form: u32, accent: [u8; 3]) -> Vec<u8> {
                         continue;
                     }
                     let glyph = match form {
+                        SETUP => {
+                            let x = (px - 16.0).abs();
+                            let arrow = (x <= 1.15 && (6.0..14.0).contains(&py))
+                                || (x <= 4.2 && ((py - 15.0) + x).abs() <= 1.25);
+                            let box_outline = py > 17.0
+                                && py < 26.0
+                                && x < 9.0
+                                && (x > 7.0 || py > 24.0 || (py < 19.0 && x > 3.0));
+                            arrow || box_outline
+                        }
+                        0 => {
+                            let top = (8.0..=23.0).contains(&px) && (py - 11.0).abs() < 1.25
+                                || (20.0..=25.0).contains(&px)
+                                    && ((px - 25.0) + (py - 11.0).abs()).abs() < 1.55;
+                            let bottom = (9.0..=24.0).contains(&px) && (py - 21.0).abs() < 1.25
+                                || (7.0..=12.0).contains(&px)
+                                    && ((px - 7.0) - (py - 21.0).abs()).abs() < 1.55;
+                            top || bottom
+                        }
                         3 | 5 => {
                             let radius = (px - 16.0).hypot(py - 16.0);
                             (py <= 16.0 && (7.0..=9.7).contains(&radius))
@@ -45,7 +65,7 @@ pub fn raster(size: usize, form: u32, accent: [u8; 3]) -> Vec<u8> {
                             amplitude > 0.0 && (py - 16.0).abs() <= amplitude
                         }
                     };
-                    let shade = (15.0 - py * 0.77) as i16;
+                    let shade = (36.0 - (px + py * 2.0) * 0.60) as i16;
                     for i in 0..3 {
                         sum[i] += if glyph {
                             255
@@ -72,11 +92,11 @@ pub fn raster(size: usize, form: u32, accent: [u8; 3]) -> Vec<u8> {
 }
 
 #[allow(dead_code)]
-pub fn ico() -> Vec<u8> {
+pub fn ico(form: u32, accent: [u8; 3]) -> Vec<u8> {
     let mut directory = vec![0, 0, 1, 0, SIZES.len() as u8, 0];
     let mut payload = Vec::new();
     for size in SIZES {
-        let rgba = raster(size, 0, BRAND);
+        let rgba = raster(size, form, accent);
         let mask_stride = size.div_ceil(32) * 4;
         let length = 40 + rgba.len() + mask_stride * size;
         let offset = 6 + SIZES.len() * 16 + payload.len();

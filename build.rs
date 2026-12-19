@@ -28,9 +28,19 @@ fn main() {
         String::from_utf8_lossy(&output.stdout).trim().to_owned()
     });
     println!("cargo:rustc-env=BUILD_YEAR={year}");
+    let version = env::var("CARGO_PKG_VERSION").unwrap();
+    let display = version
+        .strip_suffix(".0")
+        .expect("release format MAJOR.MINOR.0");
+    println!("cargo:rustc-env=APP_VERSION={display}");
 
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    fs::write(out.join("app.ico"), icon::ico()).expect("write icon");
+    fs::write(out.join("app.ico"), icon::ico(0, icon::BRAND)).expect("write icon");
+    fs::write(
+        out.join("setup.ico"),
+        icon::ico(icon::SETUP, [10, 124, 112]),
+    )
+    .expect("write setup icon");
     let rc =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join(".tools/sdk/bin/rc.exe");
     if rc.is_file() {

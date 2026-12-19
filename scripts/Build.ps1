@@ -24,8 +24,9 @@ try {
     if ($LASTEXITCODE) { throw 'Could not update stable Rust.' }
     $targets = @{ x86='i686-pc-windows-msvc'; x64='x86_64-pc-windows-msvc'; arm64='aarch64-pc-windows-msvc' }
     $allow = @{ x86='x86os'; x64='x64os'; arm64='arm64' }
-    $version = [regex]::Match((Get-Content -Raw Cargo.toml), '(?m)^version = "([^"]+)"').Groups[1].Value
-    $output = (New-Item -ItemType Directory -Force (Join-Path $root 'dist')).FullName
+    $version = [regex]::Match((Get-Content -Raw Cargo.toml), '(?m)^version = "(\d+\.\d+)\.0"').Groups[1].Value
+    if (!$version) { throw 'Cargo package version must use MAJOR.MINOR.0.' }
+    $output = (New-Item -ItemType Directory -Force (Join-Path $root "dist\$version")).FullName
     foreach ($arch in $Architecture) {
         $target = $targets[$arch]
         & $rustup target add --toolchain stable $target
@@ -54,9 +55,9 @@ try {
                 & $upx.FullName -t $pack
                 if ($LASTEXITCODE) { throw "UPX verification failed for $arch." }
             } else { throw "UPX failed for $arch." }
-            Move-Item -LiteralPath $pack -Destination $portable -Force
+            [IO.File]::Move($pack, $portable, $true)
             $buildDir = Join-Path $env:CARGO_TARGET_DIR "$target\release\build"
-            $appIcon = Get-ChildItem -LiteralPath $buildDir -Recurse -File -Filter 'app.ico' |
+            $appIcon = Get-ChildItem -LiteralPath $buildDir -Recurse -File -Filter 'setup.ico' |
                 Where-Object { $_.FullName -match '[\\/]audio-switcher-ng(?:-[a-f0-9]+)?[\\/]' } |
                 Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
             if (!$appIcon) { throw "Missing application icon for $arch." }
@@ -72,7 +73,7 @@ try {
                     Start-Sleep -Seconds 2
                 }
                 if ($code -ne 0) { throw "Inno Setup failed for $arch." }
-                Move-Item -LiteralPath $setup -Destination $output -Force
+                [IO.File]::Move($setup, (Join-Path $output (Split-Path -Leaf $setup)), $true)
             } finally {
                 Remove-Item -LiteralPath $setup,$stage -ErrorAction SilentlyContinue
             }

@@ -58,6 +58,7 @@ pub fn device_row(
     p: &Preferences,
     favorite: bool,
     startup: bool,
+    texture: Option<egui::TextureId>,
 ) -> Response {
     let c = Palette::from_ui(ui);
     let response = ui.allocate_response(Vec2::new(ui.available_width(), 60.0), Sense::click());
@@ -89,7 +90,20 @@ pub fn device_row(
         Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), Vec2::splat(35.0));
     painter.rect_filled(badge, 8.0, if active { c.accent } else { c.surface });
     let glyph = if active { c.surface } else { c.accent };
-    paint_device(&painter, badge.center(), device.flow, device.form, glyph);
+    if let Some(texture) = texture {
+        painter.image(
+            texture,
+            badge.shrink(2.0),
+            Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+            if device.active() {
+                Color32::WHITE
+            } else {
+                Color32::from_white_alpha(120)
+            },
+        );
+    } else {
+        paint_device(&painter, badge.center(), device.flow, device.form, glyph);
+    }
     let (name, detail) = device
         .name
         .rsplit_once(" (")

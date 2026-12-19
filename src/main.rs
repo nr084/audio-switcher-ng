@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod audio;
+mod device_icon;
 mod icon;
 mod settings;
 mod update;
@@ -120,7 +121,9 @@ struct App {
     tab: Tab,
     error: String,
     next_refresh: Instant,
-    tray_device: Option<(String, u32)>,
+    tray_device: Option<(String, Option<String>, u32)>,
+    device_icons: std::collections::HashMap<(String, u32), Option<egui::TextureHandle>>,
+    capturing: bool,
     editing: Option<(Option<usize>, Binding)>,
     hotkeys: settings::Hotkeys,
     updates: update::Updater,
@@ -161,6 +164,8 @@ impl App {
             error,
             next_refresh: Instant::now(),
             tray_device: None,
+            device_icons: Default::default(),
+            capturing: false,
             editing: None,
             hotkeys: settings::Hotkeys::new(),
             updates: update::Updater::new(),
@@ -195,7 +200,11 @@ impl App {
             .iter()
             .find(|d| d.flow == Flow::Output && d.default);
         let size = tray_icon_size();
-        let marker = Some((device.map_or_else(String::new, |d| d.id.clone()), size));
+        let marker = Some((
+            device.map_or_else(String::new, |d| d.id.clone()),
+            device.and_then(|d| d.icon.clone()),
+            size,
+        ));
         if marker != self.tray_device {
             self.tray_device = marker;
             if let Some(tray) = &self.tray {
@@ -211,7 +220,12 @@ impl App {
                             format!("{TITLE} · {}", d.name.chars().take(85).collect::<String>()),
                         )
                     });
-                let _ = tray.set_icon(Some(tray_icon(form, color, size)));
+                let image = device
+                    .and_then(|d| d.icon.as_deref())
+                    .and_then(|location| device_icon::raster(location, size))
+                    .and_then(|rgba| Icon::from_rgba(rgba, size, size).ok())
+                    .unwrap_or_else(|| tray_icon(form, color, size));
+                let _ = tray.set_icon(Some(image));
                 let _ = tray.set_tooltip(Some(tooltip));
             }
         }
@@ -331,9 +345,28 @@ impl App {
             for device in &devices {
                 let favorite = p.favorites.contains(&device.id);
                 let startup = p.startup[slot].as_ref() == Some(&device.id);
+                let size = (36.0 * ui.ctx().pixels_per_point())
+                    .ceil()
+                    .clamp(16.0, 256.0) as u32;
+                let texture = device.icon.as_ref().and_then(|location| {
+                    self.device_icons
+                        .entry((location.clone(), size))
+                        .or_insert_with(|| {
+                            let rgba = device_icon::raster(location, size)?;
+                            let image =
+                                egui::ColorImage::from_rgba_unmultiplied([size as usize; 2], &rgba);
+                            Some(ui.ctx().load_texture(
+                                location,
+                                image,
+                                egui::TextureOptions::LINEAR,
+                            ))
+                        })
+                        .as_ref()
+                        .map(egui::TextureHandle::id)
+                });
                 let row = ui
                     .push_id(&device.id, |ui| {
-                        view::device_row(ui, device, &p, favorite, startup)
+                        view::device_row(ui, device, &p, favorite, startup, texture)
                     })
                     .inner;
                 if row.clicked() && device.active() && !device.default {
@@ -565,67 +598,148 @@ impl App {
         let p = self.preferences.clone();
         let mut open = true;
         let mut saved = false;
-        egui::Window::new(p.tr("Сочетание клавиш", "Keyboard shortcut"))
-            .collapsible(false)
-            .open(&mut open)
-            .show(ctx, |ui| {
-                let name = self
-                    .devices
-                    .iter()
-                    .find(|d| d.id == binding.device)
-                    .map(|d| d.name.as_str())
-                    .unwrap_or(p.tr("Выберите устройство", "Choose a device"));
-                egui::ComboBox::from_id_salt("shortcut-device")
-                    .selected_text(name)
-                    .show_ui(ui, |ui| {
-                        for d in self.devices.iter().filter(|d| d.active()) {
-                            ui.selectable_value(
-                                &mut binding.device,
-                                d.id.clone(),
-                                format!(
-                                    "{} · {}",
-                                    d.name,
-                                    if d.flow == Flow::Input {
-                                        p.tr("Вход", "Input")
-                                    } else {
-                                        p.tr("Выход", "Output")
-                                    }
-                                ),
-                            );
-                        }
-                    });
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut binding.ctrl, "Ctrl");
-                    ui.checkbox(&mut binding.alt, "Alt");
-                    ui.checkbox(&mut binding.shift, "Shift");
-                    ui.checkbox(&mut binding.win, "Win");
-                });
-                egui::ComboBox::from_id_salt("shortcut-key")
-                    .selected_text(binding.key_name())
-                    .show_ui(ui, |ui| {
-                        for key in (0x30..=0x39)
-                            .chain(0x41..=0x5a)
-                            .chain(0x70..=0x87)
-                            .filter(|key| *key != 0x7b)
-                        {
-                            ui.selectable_value(&mut binding.key, key, Binding::name(key));
-                        }
-                    });
-                let duplicate = p.bindings.iter().enumerate().any(|(i, other)| {
-                    Some(i) != index
-                        && other.key == binding.key
-                        && other.modifiers() == binding.modifiers()
-                });
-                if duplicate {
-                    ui.label(p.tr("Сочетание уже назначено", "Shortcut already assigned"));
+        if self.capturing {
+            let press = ctx.input(|input| {
+                input.events.iter().find_map(|event| {
+                    let egui::Event::Key {
+                        key,
+                        physical_key,
+                        modifiers,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    } = event
+                    else {
+                        return None;
+                    };
+                    Some((physical_key.unwrap_or(*key), *modifiers))
+                })
+            });
+            if let Some((key, modifiers)) = press {
+                if key == egui::Key::Escape {
+                    self.capturing = false;
+                    ctx.input_mut(|input| input.consume_key(modifiers, egui::Key::Escape));
+                } else if let Some(key) = Binding::key_code(key.name()) {
+                    use windows::Win32::UI::Input::KeyboardAndMouse::{
+                        GetKeyState, VK_LWIN, VK_RWIN,
+                    };
+                    let win = unsafe {
+                        GetKeyState(VK_LWIN.0.into()) < 0 || GetKeyState(VK_RWIN.0.into()) < 0
+                    };
+                    if modifiers.ctrl || modifiers.alt || modifiers.shift || win {
+                        binding.key = key;
+                        binding.ctrl = modifiers.ctrl;
+                        binding.alt = modifiers.alt;
+                        binding.shift = modifiers.shift;
+                        binding.win = win;
+                        self.capturing = false;
+                    }
                 }
+                if !self.capturing {
+                    self.register();
+                }
+            }
+        }
+        let title = p.tr("Горячая клавиша", "Keyboard shortcut");
+        let dialog = egui::Modal::new(egui::Id::new("shortcut-editor")).show(ctx, |ui| {
+            ui.set_width(350.0);
+            ui.heading(title);
+            ui.add_space(10.0);
+            ui.label(RichText::new(p.tr("Устройство", "Device")).strong());
+            let name = self
+                .devices
+                .iter()
+                .find(|d| d.id == binding.device)
+                .map(|d| d.name.as_str())
+                .unwrap_or(p.tr("Выберите устройство", "Choose a device"));
+            egui::ComboBox::from_id_salt("shortcut-device")
+                .width(ui.available_width())
+                .selected_text(name)
+                .show_ui(ui, |ui| {
+                    for (flow, label) in [
+                        (Flow::Output, p.tr("Вывод", "Playback")),
+                        (Flow::Input, p.tr("Запись", "Recording")),
+                    ] {
+                        ui.label(RichText::new(label).strong());
+                        for d in self.devices.iter().filter(|d| d.active() && d.flow == flow) {
+                            ui.selectable_value(&mut binding.device, d.id.clone(), &d.name);
+                        }
+                    }
+                });
+            ui.add_space(12.0);
+            let colors = view::Palette::from_ui(ui);
+            egui::Frame::new()
+                .fill(colors.selected)
+                .corner_radius(8.0)
+                .inner_margin(egui::Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if self.capturing {
+                        ui.label(
+                            RichText::new(p.tr("Нажмите новое сочетание", "Press a new shortcut"))
+                                .strong()
+                                .color(colors.accent),
+                        );
+                        ui.label(p.tr(
+                            "Ctrl, Alt, Shift или Win + буква, цифра или F-клавиша",
+                            "Ctrl, Alt, Shift or Win + letter, number or function key",
+                        ));
+                        ui.small(p.tr("Esc · отменить ввод", "Esc · cancel capture"));
+                    } else {
+                        if binding.key != 0 {
+                            ui.horizontal_wrapped(|ui| {
+                                for key in binding.label().split('+') {
+                                    egui::Frame::new()
+                                        .fill(colors.panel)
+                                        .corner_radius(5.0)
+                                        .inner_margin(egui::Margin::symmetric(8, 4))
+                                        .show(ui, |ui| {
+                                            ui.label(
+                                                RichText::new(key).strong().color(colors.text),
+                                            );
+                                        });
+                                }
+                            });
+                        }
+                        ui.add_space(6.0);
+                        if ui
+                            .button(p.tr("Записать сочетание", "Record shortcut"))
+                            .clicked()
+                        {
+                            self.capturing = true;
+                            self.hotkeys.configure(Vec::new());
+                        }
+                    }
+                });
+            let duplicate = p.bindings.iter().enumerate().any(|(i, other)| {
+                Some(i) != index
+                    && other.key == binding.key
+                    && other.modifiers() == binding.modifiers()
+            });
+            if duplicate {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    p.tr("Сочетание уже назначено", "Shortcut already assigned"),
+                );
+            }
+            ui.add_space(8.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 saved = ui
                     .add_enabled(
-                        !duplicate && !binding.device.is_empty() && binding.modifiers() != 0,
+                        !self.capturing
+                            && !duplicate
+                            && !binding.device.is_empty()
+                            && binding.key != 0
+                            && binding.modifiers() != 0,
                         egui::Button::new(p.tr("Сохранить", "Save")),
                     )
                     .clicked();
+                if ui.button(p.tr("Отмена", "Cancel")).clicked() {
+                    open = false;
+                }
             });
+        });
+        open &= !dialog.should_close();
         if saved {
             if let Some(index) = index {
                 self.preferences.bindings[index] = binding;
@@ -636,13 +750,15 @@ impl App {
             self.register();
         } else if open {
             self.editing = Some((index, binding));
+        } else if std::mem::take(&mut self.capturing) {
+            self.register();
         }
     }
 
     fn about(&mut self, ui: &mut egui::Ui) {
         let p = self.preferences.clone();
         ui.label(
-            RichText::new(format!("{TITLE} {}", env!("CARGO_PKG_VERSION")))
+            RichText::new(format!("{TITLE} {}", env!("APP_VERSION")))
                 .size(24.0)
                 .strong(),
         );

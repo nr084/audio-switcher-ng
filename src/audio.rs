@@ -36,6 +36,7 @@ pub struct Device {
     pub default: bool,
     pub communications: bool,
     pub form: u32,
+    pub icon: Option<String>,
 }
 
 impl Device {
@@ -82,6 +83,11 @@ impl Audio {
     }
 
     pub fn list(&self) -> windows::core::Result<Vec<Device>> {
+        const ICON: windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY =
+            windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY {
+                fmtid: GUID::from_u128(0x259abffc_50a7_47ce_af08_68c9a7d73366),
+                pid: 12,
+            };
         const FORM: windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY =
             windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY {
                 fmtid: GUID::from_u128(0x1da5d803_d492_4edd_8c23_e0c0ffee7f0e),
@@ -118,6 +124,11 @@ impl Audio {
                         default: default.as_ref() == Some(&id),
                         communications: communications.as_ref() == Some(&id),
                         id,
+                        icon: properties
+                            .GetValue(&ICON)
+                            .ok()
+                            .map(|value| value.to_string())
+                            .filter(|value| !value.trim().is_empty()),
                         name,
                         flow,
                         form,

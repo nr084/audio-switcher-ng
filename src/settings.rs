@@ -111,7 +111,7 @@ pub fn autostart(enable: bool) -> io::Result<()> {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Binding {
     pub device: String,
     pub ctrl: bool,
@@ -119,19 +119,6 @@ pub struct Binding {
     pub shift: bool,
     pub win: bool,
     pub key: u32,
-}
-
-impl Default for Binding {
-    fn default() -> Self {
-        Self {
-            device: String::new(),
-            ctrl: true,
-            alt: true,
-            shift: false,
-            win: false,
-            key: 0x31,
-        }
-    }
 }
 
 impl Binding {
@@ -150,8 +137,14 @@ impl Binding {
         }
     }
 
-    pub fn key_name(&self) -> String {
-        Self::name(self.key)
+    pub fn key_code(name: &str) -> Option<u32> {
+        match name.as_bytes() {
+            [key @ (b'A'..=b'Z' | b'0'..=b'9')] => Some(u32::from(*key)),
+            _ => {
+                let number: u32 = name.strip_prefix('F')?.parse().ok()?;
+                ((1..=24).contains(&number) && number != 12).then(|| 0x6f + number)
+            }
+        }
     }
 
     pub fn label(&self) -> String {
@@ -165,7 +158,7 @@ impl Binding {
         .filter(|(_, enabled)| *enabled)
         .map(|(key, _)| key.to_owned())
         .collect();
-        keys.push(self.key_name());
+        keys.push(Self::name(self.key));
         keys.join("+")
     }
 }
