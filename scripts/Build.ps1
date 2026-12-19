@@ -53,12 +53,11 @@ try {
             if ($LASTEXITCODE -eq 0) {
                 & $upx.FullName -t $pack
                 if ($LASTEXITCODE) { throw "UPX verification failed for $arch." }
-            } elseif ($arch -eq 'arm64' -and ($packOutput -join ' ') -match 'unsupported|UnknownExecutableFormat|NotPackable') {
-                Write-Warning 'UPX does not support this ARM64 PE. Using the native executable.'
-                Copy-Item -LiteralPath $binary -Destination $pack -Force
             } else { throw "UPX failed for $arch." }
             Move-Item -LiteralPath $pack -Destination $portable -Force
-            $appIcon = Get-ChildItem (Join-Path $env:CARGO_TARGET_DIR "$target\release\build\audio-switcher-ng-*\out\app.ico") |
+            $buildDir = Join-Path $env:CARGO_TARGET_DIR "$target\release\build"
+            $appIcon = Get-ChildItem -LiteralPath $buildDir -Recurse -File -Filter 'app.ico' |
+                Where-Object { $_.FullName -match '[\\/]audio-switcher-ng(?:-[a-f0-9]+)?[\\/]' } |
                 Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
             if (!$appIcon) { throw "Missing application icon for $arch." }
             & $inno "/DAppVersion=$version" "/DAppBinary=$portable" "/DAppIcon=$($appIcon.FullName)" "/DAppArch=$arch" "/DAllowed=$($allow[$arch])" "/O$output" 'installer\setup.iss'
